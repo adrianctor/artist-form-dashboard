@@ -233,4 +233,109 @@ class UserManagementTest extends TestCase
 
         $this->assertTrue($admin->fresh()->is_active);
     }
+
+    /* ---- Filtering (server-side, URL-persisted) ---- */
+
+    public function test_admin_can_filter_users_by_name_or_email(): void
+    {
+        $admin = $this->admin();
+        User::factory()->create(['name' => 'Targetimus Filter', 'email' => 'targetimus@example.com']);
+        User::factory()->create(['name' => 'Quixotic Person', 'email' => 'quixotic.zzz@example.org']);
+
+        // Name term matches only Targetimus.
+        $this->actingAs($admin)
+            ->get('/users?q=Targetimus')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('users.data', 1)
+                ->where('users.data.0.name', 'Targetimus Filter'));
+
+        // Email term matches only Quixotic.
+        $this->actingAs($admin)
+            ->get('/users?q=quixotic.zzz@')
+            ->assertInertia(fn ($page) => $page
+                ->has('users.data', 1)
+                ->where('users.data.0.name', 'Quixotic Person'));
+
+        // Empty term keeps everyone (admin + the two created users).
+        $this->actingAs($admin)
+            ->get('/users?q=')
+            ->assertInertia(fn ($page) => $page->has('users.data', 3));
+    }
+
+    public function test_admin_can_filter_users_by_role(): void
+    {
+        $admin = $this->admin();
+        $member = User::factory()->create(['name' => 'Plain Member']);
+        $member->assignRole('user');
+
+        $this->actingAs($admin)
+            ->get('/users?role=user')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('users.data', 1)
+                ->where('users.data.0.name', 'Plain Member'));
+
+        $this->actingAs($admin)
+            ->get('/users?role=admin')
+            ->assertInertia(fn ($page) => $page
+                ->has('users.data', 1)
+                ->where('users.data.0.name', $admin->name));
+    }
+
+    public function test_admin_can_filter_users_by_active_status(): void
+    {
+        $admin = $this->admin();
+        $adminName = $admin->name;
+        User::factory()->create(['name' => 'Dormant Person', 'is_active' => false]);
+
+        $this->actingAs($admin)
+            ->get('/users?status=inactive')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('users.data', 1)
+                ->where('users.data.0.name', 'Dormant Person'));
+
+        $this->actingAs($admin)
+            ->get('/users?status=active')
+            ->assertInertia(fn ($page) => $page->where('users.data', function ($data) use ($adminName) {
+                $names = collect($data)->pluck('name');
+
+                return $names->contains($adminName)
+                    && ! $names->contains('Dormant Person');
+            }));
+    }
+
+    public function test_unknown_filter_values_are_ignored(): void
+    {
+        $admin = $this->admin();
+        User::factory()->create();
+
+        // Garbage values must never error nor filter anything out.
+        $this->actingAs($admin)
+            ->get('/users?role=hacker&status=whatever&q=')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('users.data', 2));
+    }
+
+    public function test_pagination_links_keep_the_active_filters(): void
+    {
+        $admin = $this->admin();
+        for ($i = 1; $i <= 16; $i++) {
+            User::factory()->create([
+                'name' => 'Paginated User '.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->get('/users?q=Paginated')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                // 16 matches → the first page shows the15-row limit.
+                ->where('users.data', fn ($data) => count($data) === 15)
+                // ...and page 2 still carries the filter (withQueryString).
+                ->where('users.links', fn ($links) => collect($links)->contains(
+                    fn ($link) => str_contains((string) ($link['url'] ?? ''), 'q=Paginated'),
+                )));
+    }
 }

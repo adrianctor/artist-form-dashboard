@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,13 +22,40 @@ class UserController extends Controller
     {
         $this->authorize('viewAny', User::class);
 
+        // Server-side filters (perf): filtering happens in SQL, only the
+        // current 15-row page is hydrated, and withQueryString keeps every
+        // pagination link carrying the active filters. Unknown values are
+        // ignored instead of erroring.
+        $search = trim((string) $request->query('q', ''));
+        $role = (string) $request->query('role', '');
+        $status = (string) $request->query('status', '');
+
+        $query = User::query()->with('roles');
+
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $query->where(function (Builder $builder) use ($like) {
+                $builder->where('name', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+            });
+        }
+
+        if (in_array($role, ['admin', 'user'], true)) {
+            $query->whereHas('roles', fn (Builder $builder) => $builder->where('name', $role));
+        }
+
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'inactive') {
+            $query->where('is_active', false);
+        }
+
         return Inertia::render('users/Index', [
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
             ],
-            'users' => User::query()
-                ->with('roles')
+            'users' => $query
                 ->orderBy('name')
                 ->paginate(15)
                 ->withQueryString()
