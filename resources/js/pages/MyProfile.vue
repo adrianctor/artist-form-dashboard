@@ -33,6 +33,13 @@ const props = defineProps<{
 const isNew = computed(() => props.profile === null);
 const isExisting = computed(() => props.profile?.status === 'Existing Artist');
 
+// The status cards' check icon must follow the LIVE selection. Bound to
+// profile?.status it only changed after a server round-trip, so clicking
+// the other card moved the green box (peer-checked CSS) but not the icon.
+const selectedStatus = ref(
+    props.profile?.status ?? (isNew.value ? 'New Artist' : ''),
+);
+
 // Spec S2 (profile-writers-publishing): the artist role is a 3-value select.
 const roleOptions = ['Primary', 'Featuring', 'Remix'] as const;
 
@@ -269,7 +276,7 @@ const platforms = [
                             name="status"
                             value="New Artist"
                             class="peer sr-only"
-                            :checked="profile?.status === 'New Artist' || isNew"
+                            v-model="selectedStatus"
                             required
                         />
                         <div
@@ -279,15 +286,11 @@ const platforms = [
                                 class="mb-4 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-white/40 peer-checked:border-[#39d353]"
                                 :class="{
                                     'bg-[#39d353]':
-                                        profile?.status === 'New Artist' ||
-                                        isNew,
+                                        selectedStatus === 'New Artist',
                                 }"
                             >
                                 <span
-                                    v-if="
-                                        profile?.status === 'New Artist' ||
-                                        isNew
-                                    "
+                                    v-if="selectedStatus === 'New Artist'"
                                     class="text-xs font-bold text-white"
                                     >✓</span
                                 >
@@ -314,21 +317,21 @@ const platforms = [
                             name="status"
                             value="Existing Artist"
                             class="peer sr-only"
-                            :checked="profile?.status === 'Existing Artist'"
+                            v-model="selectedStatus"
                             required
                         />
                         <div
                             class="h-full rounded-xl border border-white/15 bg-[#111] p-6 transition peer-checked:border-2 peer-checked:border-[#39d353]"
                         >
                             <div
-                                class="mb-4 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-white/40"
+                                class="mb-4 flex h-[22px] w-[22px] items-center justify-center rounded-full border-2 border-white/40 peer-checked:border-[#39d353]"
                                 :class="{
                                     'border-[#39d353] bg-[#39d353]':
-                                        profile?.status === 'Existing Artist',
+                                        selectedStatus === 'Existing Artist',
                                 }"
                             >
                                 <span
-                                    v-if="profile?.status === 'Existing Artist'"
+                                    v-if="selectedStatus === 'Existing Artist'"
                                     class="text-xs font-bold text-white"
                                     >✓</span
                                 >
